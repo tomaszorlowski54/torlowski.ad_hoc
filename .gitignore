@@ -2,3 +2,4 @@
 files/backup_network/*
 files/statistics_fg/*
 files/servers_informations/*
+.DS_Store
