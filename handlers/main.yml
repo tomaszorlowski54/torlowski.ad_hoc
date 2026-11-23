@@ -1,4 +1,26 @@
 ---
 # handlers file for torlowski.ad_hoc
 
+- name: 'reload php-fpm'
+  service:
+    name: '{{ email_php_fpm_service }}'
+    state: reloaded
+  become: true
+  when: email_php_fpm_reload | bool
+  listen: 'reload php-fpm'
 
+- name: 'restart logstash'
+  service:
+    name: '{{ elk_logstash_service }}'
+    state: restarted
+  become: true
+  when: elk_logstash_restart | bool
+  listen: 'restart logstash'
+
+- name: 'restart filebeat'
+  service:
+    name: '{{ fg_filebeat_service }}'
+    state: restarted
+  become: true
+  when: fg_filebeat_restart | bool
+  listen: 'restart filebeat'

@@ -1,3 +1,20 @@
 ---
 # defaults file for torlowski.ad_hoc
 
+email_smtp_host: 'mail.ngn-its.eu'
+email_smtp_port: 465
+email_smtp_encryption: 'ssl'
+email_smtp_verify_tls: true
+email_smtp_timeout: 15
+
+
+email_config_dir: '/etc/ngn'
+email_config_name: 'mail.php'
+email_config_path: '{{ email_config_dir }}/{{ email_config_name }}'
+email_config_owner: 'root'
+email_config_group: 'nginx'
+email_config_dir_mode: '0750'
+email_config_mode: '0640'
+
+email_php_fpm_service: 'php85-php-fpm'
+email_php_fpm_reload: true

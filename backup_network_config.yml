@@ -24,6 +24,7 @@
         msg: 
           - "test"
       delegate_to: localhost 
+      connection: local
       tags: backup_network,test_connection
 
     - name: Remove existing backup directory for server
@@ -159,6 +160,7 @@
     - name: Create local backup directory on ansible node
       become: false
       delegate_to: localhost
+      connection: local
       run_once: true
       file:
         path: "{{ playbook_dir  }}/files/backup_network"
@@ -183,6 +185,7 @@
     - name: Unarchive backup
       shell: tar -xvf {{ inventory_hostname }}{{ suffix }}.tgz
       delegate_to: localhost
+      connection: local
       args:
         chdir: "{{ playbook_dir }}/files/backup_network"
       tags: backup_network
@@ -194,6 +197,7 @@
         group: "{{ backuped_file_group }}"
         recurse: true
       delegate_to: localhost
+      connection: local
       tags: backup_network
 
     - name: Ensure tar is removed
@@ -203,6 +207,7 @@
         group: "{{ backuped_file_group }}"
         state: absent
       delegate_to: localhost
+      connection: local
       tags: backup_network
 
     - name: print saved dir path on drive
@@ -210,4 +215,5 @@
       debug:
         msg: "{{ playbook_dir  }}/files/backup_network/{{ inventory_hostname }}{{ suffix }}"
       delegate_to: localhost
+      connection: local
       tags: backup_network 

@@ -1,3 +1,83 @@
 ---
 # general vars file for torlowski.ad_hoc
 
+email_smtp_user: 'noreply@gistance.eu'
+email_smtp_pass: '{{ vault_email_smtp_pass }}'
+
+email_mail_from: 'noreply@gistance.eu'
+email_mail_from_name: 'Gistance'
+email_mail_to:
+  - 'support@gistance.eu'
+
+email_captcha_sitekey: 'FCMN87836POBVMNO'
+email_captcha_api_key: '{{ vault_email_captcha_api_key }}'
+
+email_config_name: 'mail-gistance.php'
+
+# ulf
+sec_proxy_url: 'http://secproxy.technik.kabel-deutschland.de:8080'
+sec_proxy_resolution_url: '10.18.10.165'
+sec_proxy_username: "{{ vault_sec_proxy_username }}"
+sec_proxy_password: "{{ vault_sec_proxy_password }}"
+
+open_proxy_url: 'http://proxy.technik.kabel-deutschland.de:8080'
+open_proxy_resolution_url: '10.11.236.1'
+
+squid_proxy_url: 'http://10.16.124.158:3128'
+# squid_proxy_resolution_url: '10.16.124.158'
+
+############### elk configurator
+elk_username: "elastic"
+elk_password: "{{ vault_elk_password }}"
+elk_url: 'http://127.0.0.1:9200'
+
+elk_logstash_conf_path: '/etc/logstash/conf.d/multi_pipeline.conf'
+elk_logstash_conf_owner: 'root'
+elk_logstash_conf_group: 'logstash'
+elk_logstash_conf_mode: '0640'
+
+elk_logstash_service: 'logstash'
+elk_logstash_restart: true
+elk_logstash_bin: '/usr/share/logstash/bin/logstash'
+elk_logstash_settings_dir: '/etc/logstash'
+elk_logstash_validate: true
+
+############### fg filebeat configurator
+fg_filebeat_project: 'fg'
+fg_filebeat_app_inputs: true
+fg_filebeat_env: 'prod'
+
+fg_filebeat_config_path: '/etc/filebeat/filebeat.yml'
+fg_filebeat_modules_dir: '/etc/filebeat/modules.d'
+fg_filebeat_config_owner: 'root'
+fg_filebeat_config_group: 'root'
+fg_filebeat_config_mode: '0600'
+
+fg_filebeat_service: 'filebeat'
+fg_filebeat_restart: true
+fg_filebeat_bin: '/usr/bin/filebeat'
+fg_filebeat_validate: true
+
+fg_filebeat_logstash_hosts:
+  - '10.64.1.163:5044'
+fg_filebeat_kibana_host: '10.64.1.163:5601'
+
+fg_filebeat_tomcat_log: '/opt/tomcat/logs/catalina.out'
+fg_filebeat_multiline_pattern: '^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}\s[0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}\s'
+fg_filebeat_json_logs:
+  - '/opt/tomcat/logs/foto_gis_system.log'
+  - '/opt/tomcat/logs/tmp_log/foto_gis_system.log'
+fg_filebeat_nginx_access_paths:
+  - '/var/log/nginx/*access.log'
+fg_filebeat_nginx_error_paths:
+  - '/var/log/nginx/*error.log'
+fg_filebeat_postgresql_paths:
+  - '/var/lib/pgsql/16/data/pg_log/*.log'
+
+fg_filebeat_shards: 3
+fg_filebeat_template_overwrite: true
+fg_filebeat_dashboards_enabled: true
+
+fg_filebeat_logging_level: 'info'
+fg_filebeat_log_dir: '/var/log/filebeat'
+fg_filebeat_log_keepfiles: 7

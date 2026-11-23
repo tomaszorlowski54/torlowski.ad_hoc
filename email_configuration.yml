@@ -1,0 +1,10 @@
+- name: Configure SMTP mail sending for the Foto-GIS contact form
+  hosts: all
+
+####### ansible-playbook /etc/ansible/roles/torlowski.ad_hoc/email_configuration.yml -u root -t configure_email -l ngn_fotogis_front --ask-vault-pass
+
+####### ansible-playbook /etc/ansible/roles/torlowski.ad_hoc/email_configuration.yml -u root -t configure_email -l ngn_fotogis_front --ask-vault-pass --check --diff
+
+  become: true
+  roles:
+    - role: ../torlowski.ad_hoc

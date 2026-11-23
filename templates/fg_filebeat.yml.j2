@@ -1,0 +1,56 @@
+{% if fg_filebeat_app_inputs | bool %}
+filebeat.inputs:
+  - type: log
+    enabled: true
+    paths: ['{{ fg_filebeat_tomcat_log }}']
+    multiline.pattern: '{{ fg_filebeat_multiline_pattern }}'
+    multiline.negate: true
+    multiline.match: after
+    fields:
+      project: {{ fg_filebeat_project }}
+      env: {{ fg_filebeat_env }}
+
+  - type: log
+    paths:
+{% for path in fg_filebeat_json_logs %}
+      - {{ path }}
+{% endfor %}
+    json.keys_under_root: true
+    json.add_error_key: true
+    json.overwrite_keys: true
+    json.expand_keys: true
+    fields:
+      project: {{ fg_filebeat_project }}
+      env: {{ fg_filebeat_env }}
+{% else %}
+filebeat.inputs: []
+{% endif %}
+
+logging.level: {{ fg_filebeat_logging_level }}
+logging.to_files: true
+logging.to_syslog: false
+logging.files:
+  path: {{ fg_filebeat_log_dir }}
+  name: filebeat
+  keepfiles: {{ fg_filebeat_log_keepfiles }}
+  permissions: 0640
+
+filebeat.config.modules:
+  path: ${path.config}/modules.d/*.yml
+  reload.enabled: false
+
+setup.template.settings:
+  index.number_of_shards: {{ fg_filebeat_shards }}
+setup.template.overwrite: {{ fg_filebeat_template_overwrite | string | lower }}
+setup.dashboards.enabled: {{ fg_filebeat_dashboards_enabled | string | lower }}
+setup.kibana:
+  host: '{{ fg_filebeat_kibana_host }}'
+  username: '{{ elk_username }}'
+  password: '{{ elk_password }}'
+
+output.logstash:
+  hosts: {{ fg_filebeat_logstash_hosts | to_json }}
+
+processors:
+  - add_host_metadata: ~
+  - add_cloud_metadata: ~

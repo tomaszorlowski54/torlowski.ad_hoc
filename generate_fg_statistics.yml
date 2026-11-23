@@ -101,6 +101,7 @@
           }
         dest: "{{ tmp_dir }}/{{ inventory_hostname }}.json"
       delegate_to: localhost
+      connection: local
       run_once: false
       tags: get_stat
 
@@ -126,6 +127,7 @@
         state: directory
         mode: '0755'
       delegate_to: localhost
+      connection: local
       run_once: true
       tags: get_stat,get_stat_inactive
 
@@ -135,12 +137,14 @@
         content: "{{ {'hostname': inventory_hostname, 'list': inactive_mandants_drive_size_result.query_result} | to_json }}"
         dest: "{{ tmp_dir }}/{{ inventory_hostname }}_inactive.json"
       delegate_to: localhost
+      connection: local
       run_once: false
       tags: get_stat_inactive
 
     # --- Aggregate inactive across all hosts ---
     - name: Aggregate inactive mandants from all hosts and write CSV
       delegate_to: localhost
+      connection: local
       run_once: true
       tags: get_stat_inactive
       block:
@@ -201,6 +205,7 @@
     # --- Aggregate active stats across all hosts ---
     - name: Aggregate all hosts results and write CSV on localhost
       delegate_to: localhost
+      connection: local
       run_once: true
       tags: get_stat
       block:
@@ -282,6 +287,7 @@
         state: directory
         mode: '0755'
       delegate_to: localhost
+      connection: local
       run_once: true
       tags: get_photos_stats
 
@@ -291,12 +297,14 @@
         content: "{{ {'hostname': inventory_hostname, 'stats': photos_stats_result.query_result} | to_json }}"
         dest: "{{ tmp_photos_dir }}/{{ inventory_hostname }}_photos_stats.json"
       delegate_to: localhost
+      connection: local
       run_once: false
       tags: get_photos_stats
 
     # --- 4. Aggregate results into a CSV on localhost ---
     - name: Aggregate photo statistics from all hosts and write CSV
       delegate_to: localhost
+      connection: local
       run_once: true
       tags: get_photos_stats
       block:

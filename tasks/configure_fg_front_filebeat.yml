@@ -1,0 +1,74 @@
+---
+# tasks file for torlowski.ad_hoc
+
+- name: 'configure_fg_front_filebeat | verify that required variables are set'
+  assert:
+    that:
+      - fg_filebeat_project is defined and fg_filebeat_project | length > 0
+      - fg_filebeat_env is defined and fg_filebeat_env | length > 0
+      - fg_filebeat_logstash_hosts is defined and fg_filebeat_logstash_hosts | length > 0
+      - fg_filebeat_kibana_host is defined and fg_filebeat_kibana_host | length > 0
+      - elk_username is defined and elk_username | length > 0
+      - elk_password is defined and elk_password not in ['', 'CHANGE_ME']
+      - fg_filebeat_nginx_access_paths is defined and fg_filebeat_nginx_access_paths | length > 0
+      - fg_filebeat_service is defined and fg_filebeat_service | length > 0
+    fail_msg: >-
+      Brak wymaganych zmiennych configure_fg_front_filebeat lub sekret nadal ma
+      wartosc CHANGE_ME. Uzupelnij vars/main.yml oraz vars/vault.yml
+      (ansible-vault edit roles/torlowski.ad_hoc/vars/vault.yml).
+    quiet: true
+  become: true
+  tags: configure_fg_front_filebeat
+
+- name: 'configure_fg_front_filebeat | deploy nginx module configuration'
+  template:
+    src: 'fg_filebeat_nginx.yml.j2'
+    dest: '{{ fg_filebeat_modules_dir }}/nginx.yml'
+    owner: '{{ fg_filebeat_config_owner }}'
+    group: '{{ fg_filebeat_config_group }}'
+    mode: '{{ fg_filebeat_config_mode }}'
+    backup: true
+  become: true
+  notify: 'restart filebeat'
+  tags: configure_fg_front_filebeat
+
+- name: 'configure_fg_front_filebeat | remove postgresql module configuration'
+  file:
+    path: '{{ fg_filebeat_modules_dir }}/postgresql.yml'
+    state: absent
+  become: true
+  notify: 'restart filebeat'
+  tags: configure_fg_front_filebeat
+
+- name: 'configure_fg_front_filebeat | deploy filebeat configuration without application inputs'
+  template:
+    src: 'fg_filebeat.yml.j2'
+    dest: '{{ fg_filebeat_config_path }}'
+    owner: '{{ fg_filebeat_config_owner }}'
+    group: '{{ fg_filebeat_config_group }}'
+    mode: '{{ fg_filebeat_config_mode }}'
+    backup: true
+  vars:
+    fg_filebeat_app_inputs: false
+  become: true
+  notify: 'restart filebeat'
+  tags: configure_fg_front_filebeat
+
+- name: 'configure_fg_front_filebeat | test filebeat configuration'
+  command: '{{ fg_filebeat_bin }} test config -c {{ fg_filebeat_config_path }}'
+  changed_when: false
+  when: fg_filebeat_validate | bool
+  become: true
+  tags: configure_fg_front_filebeat
+
+- name: 'configure_fg_front_filebeat | show deployed configuration'
+  debug:
+    msg:
+      - 'filebeat.yml:    {{ fg_filebeat_config_path }} (bez inputow aplikacyjnych)'
+      - 'modules:         {{ fg_filebeat_modules_dir }}/nginx.yml (postgresql usuniety)'
+      - 'nginx access:    {{ fg_filebeat_nginx_access_paths | join(", ") }}'
+      - 'output:          logstash {{ fg_filebeat_logstash_hosts | join(", ") }}'
+      - 'indeks docelowy: filebeat-{{ fg_filebeat_project }}-{{ fg_filebeat_env }}-<data>'
+      - 'service:         {{ fg_filebeat_service }} (restart: {{ fg_filebeat_restart }})'
+  become: true
+  tags: configure_fg_front_filebeat

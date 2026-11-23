@@ -1,0 +1,24 @@
+{%- macro php_str(v) -%}
+'{{ v | string | replace('\\', '\\\\') | replace("'", "\\'") }}'
+{%- endmacro -%}
+<?php
+/* {{ ansible_managed }} */
+
+return [
+    'smtp_host'       => {{ php_str(email_smtp_host) }},
+    'smtp_port'       => {{ email_smtp_port | int }},
+    'smtp_encryption' => {{ php_str(email_smtp_encryption) }},
+    'smtp_user'       => {{ php_str(email_smtp_user) }},
+    'smtp_pass'       => {{ php_str(email_smtp_pass) }},
+    'smtp_verify_tls' => {{ 'true' if email_smtp_verify_tls | bool else 'false' }},
+    'smtp_timeout'    => {{ email_smtp_timeout | int }},
+{% if email_smtp_helo is defined and email_smtp_helo %}
+    'smtp_helo'       => {{ php_str(email_smtp_helo) }},
+{% endif %}
+    'mail_from'      => {{ php_str(email_mail_from) }},
+    'mail_from_name' => {{ php_str(email_mail_from_name) }},
+    'mail_to'        => [{% for addr in email_mail_to %}{{ php_str(addr) }}{% if not loop.last %}, {% endif %}{% endfor %}],
+
+    'captcha_sitekey' => {{ php_str(email_captcha_sitekey) }},
+    'captcha_api_key' => {{ php_str(email_captcha_api_key) }},
+];

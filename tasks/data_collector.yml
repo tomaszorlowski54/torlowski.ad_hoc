@@ -107,6 +107,7 @@
     executable: /bin/bash
   run_once: true
   delegate_to: localhost
+  connection: local
   tags: data_collection
 
 - name: "Remove empty lines from CSV using shell"
@@ -114,4 +115,333 @@
     sed -i '/^\s*$/d' "{{ role_path }}/files/servers_informations/all_servers_data.csv"
   run_once: true
   delegate_to: localhost
+  connection: local
   tags: data_collection
+
+# ────────────────────────────────────────────────────────────────────────────
+# gather_ulf_servers_proxy_informations
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "proxy | read HTTPS_PROXY from containerd.service"
+  ansible.builtin.shell: |
+    grep -i 'HTTPS_PROXY=' /etc/systemd/system/containerd.service 2>/dev/null \
+      | grep -v '^\s*#' | head -1 \
+      | sed 's/.*HTTPS_PROXY="\?//I; s/"\s*$//'
+  register: containerd_proxy_raw
+  changed_when: false
+  failed_when: false
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | read proxy from yum.conf"
+  ansible.builtin.shell: |
+    grep -i '^proxy=' /etc/yum.conf 2>/dev/null | head -1 | sed 's/proxy=//I'
+  register: yum_proxy_raw
+  changed_when: false
+  failed_when: false
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | extract proxy hostname from URL"
+  ansible.builtin.set_fact:
+    proxy_containerd: "{{ containerd_proxy_raw.stdout | trim }}"
+    proxy_yum: "{{ yum_proxy_raw.stdout | trim }}"
+    proxy_host: >-
+      {%- set src = (containerd_proxy_raw.stdout | trim) if (containerd_proxy_raw.stdout | trim) else (yum_proxy_raw.stdout | trim) -%}
+      {%- if src -%}{{ src | regex_replace('^[^/]*//([^:/]+).*$', '\1') }}{%- endif -%}
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | resolve proxy hostname (getent)"
+  ansible.builtin.shell: |
+    getent hosts {{ proxy_host }} 2>/dev/null | awk '{print $1}' | head -1
+  register: proxy_resolved
+  changed_when: false
+  failed_when: false
+  when: proxy_host | length > 0
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | check /etc/hosts for proxy host"
+  ansible.builtin.shell: |
+    grep -w '{{ proxy_host }}' /etc/hosts 2>/dev/null | grep -v '^#' | head -1
+  register: proxy_hosts_line
+  changed_when: false
+  failed_when: false
+  when: proxy_host | length > 0
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | test crictl pull (busybox via proxy)"
+  ansible.builtin.shell: |
+    crictl pull docker.io/library/busybox:latest 2>&1
+    rc=$?
+    crictl rmi docker.io/library/busybox:latest 2>/dev/null || true
+    exit $rc
+  register: crictl_test_raw
+  changed_when: false
+  failed_when: false
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | test yum repo access (yum info vim)"
+  ansible.builtin.shell: |
+    yum info vim 2>&1 | tail -1
+  register: yum_test_raw
+  changed_when: false
+  failed_when: false
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | set test result facts"
+  ansible.builtin.set_fact:
+    crictl_test_result: "{{ 'success' if crictl_test_raw.rc == 0 else 'fail' }}"
+    yum_test_result: "{{ 'success' if yum_test_raw.rc == 0 else 'fail' }}"
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | ensure local ulf output dir exists"
+  local_action:
+    module: file
+    path: "{{ role_path }}/files/servers_informations/ulf"
+    state: directory
+    mode: '0755'
+  run_once: true
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | write per-server CSV to /tmp on remote"
+  ansible.builtin.copy:
+    dest: "/tmp/proxy_info_{{ inventory_hostname }}.csv"
+    content: "{{ inventory_hostname }},{{ ansible_host }},{{ proxy_containerd }},{{ proxy_yum }},{{ proxy_host }},{{ proxy_resolved.stdout | default('') | trim }},{{ 'yes' if proxy_hosts_line.stdout | default('') | trim else 'no' }},\"{{ proxy_hosts_line.stdout | default('') | trim }}\",{{ crictl_test_result }},{{ yum_test_result }}\n"
+    mode: '0644'
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | fetch per-server CSV to local ulf dir"
+  ansible.builtin.fetch:
+    src: "/tmp/proxy_info_{{ inventory_hostname }}.csv"
+    dest: "{{ role_path }}/files/servers_informations/ulf/proxy_info_{{ inventory_hostname }}.csv"
+    flat: true
+  tags: gather_ulf_servers_proxy_informations
+
+- name: "proxy | merge all per-server CSVs into final report"
+  ansible.builtin.shell: |
+    {
+      echo 'hostname,ansible_host,containerd_https_proxy,yum_proxy,proxy_host,resolved_ip,in_etc_hosts,etc_hosts_line,crictl_pull_test,yum_repo_test'
+      cat {{ role_path }}/files/servers_informations/ulf/proxy_info_*.csv
+    } > {{ role_path }}/files/servers_informations/ulf/proxy_report.csv
+    sed -i '' '/^\s*$/d' {{ role_path }}/files/servers_informations/ulf/proxy_report.csv
+  args:
+    executable: /bin/bash
+  run_once: true
+  delegate_to: localhost
+  connection: local
+  tags: gather_ulf_servers_proxy_informations
+
+# ────────────────────────────────────────────────────────────────────────────
+# configure_ulf_servers_secproxy
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "secproxy | backup /etc/yum.conf"
+  ansible.builtin.copy:
+    src: /etc/yum.conf
+    dest: /etc/yum.conf.bak
+    remote_src: true
+    force: false
+    mode: '0644'
+  tags: configure_ulf_servers_secproxy
+
+- name: "secproxy | backup /etc/hosts"
+  ansible.builtin.copy:
+    src: /etc/hosts
+    dest: /etc/hosts.bak
+    remote_src: true
+    force: false
+    mode: '0644'
+  tags: configure_ulf_servers_secproxy
+
+- name: "secproxy | set proxy= in yum.conf"
+  ansible.builtin.lineinfile:
+    path: /etc/yum.conf
+    regexp: '^proxy='
+    line: "proxy={{ sec_proxy_url }}"
+    insertafter: '^\[main\]'
+  tags: configure_ulf_servers_secproxy
+
+- name: "secproxy | set proxy_username in yum.conf"
+  ansible.builtin.lineinfile:
+    path: /etc/yum.conf
+    regexp: '^proxy_username='
+    line: "proxy_username={{ sec_proxy_username }}"
+    insertafter: '^proxy='
+  no_log: true
+  tags: configure_ulf_servers_secproxy
+
+- name: "secproxy | set proxy_password in yum.conf"
+  ansible.builtin.lineinfile:
+    path: /etc/yum.conf
+    regexp: '^proxy_password='
+    line: "proxy_password={{ sec_proxy_password }}"
+    insertafter: '^proxy_username='
+  no_log: true
+  tags: configure_ulf_servers_secproxy
+
+- name: "secproxy | add secproxy to /etc/hosts"
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: 'secproxy\.technik\.kabel-deutschland\.de'
+    line: "{{ sec_proxy_resolution_url }}    secproxy.technik.kabel-deutschland.de"
+  tags: configure_ulf_servers_secproxy
+
+- name: "secproxy | disable EPEL repos (blocked by secproxy)"
+  ansible.builtin.replace:
+    path: "/etc/yum.repos.d/{{ item }}"
+    regexp: '^enabled\s*=\s*1'
+    replace: 'enabled=0'
+  loop:
+    - epel.repo
+    - epel-testing.repo
+    - epel-cisco-openh264.repo
+  failed_when: false
+  tags: configure_ulf_servers_secproxy
+
+# ────────────────────────────────────────────────────────────────────────────
+# test_ulf_servers_yum_proxy
+# ────────────────────────────────────────────────────────────────────────────
+
+# ────────────────────────────────────────────────────────────────────────────
+# configure_ulf_servers_containerd_proxy
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "containerd-proxy | build authenticated proxy URL"
+  ansible.builtin.set_fact:
+    sec_proxy_url_auth: "{{ sec_proxy_url | regex_replace('^(https?://)', '\\1' + sec_proxy_username + ':' + sec_proxy_password + '@') }}"
+  no_log: true
+  tags: configure_ulf_servers_containerd_proxy
+
+- name: "containerd-proxy | backup containerd.service"
+  ansible.builtin.copy:
+    src: /etc/systemd/system/containerd.service
+    dest: /etc/systemd/system/containerd.service.bak
+    remote_src: true
+    force: false
+    mode: '0644'
+  tags: configure_ulf_servers_containerd_proxy
+
+- name: "containerd-proxy | set HTTP_PROXY in containerd.service"
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/system/containerd.service
+    regexp: '^Environment="?HTTP_PROXY='
+    line: 'Environment="HTTP_PROXY={{ sec_proxy_url_auth }}"'
+  no_log: true
+  tags: configure_ulf_servers_containerd_proxy
+
+- name: "containerd-proxy | set HTTPS_PROXY in containerd.service"
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/system/containerd.service
+    regexp: '^Environment="?HTTPS_PROXY='
+    line: 'Environment="HTTPS_PROXY={{ sec_proxy_url_auth }}"'
+  no_log: true
+  tags: configure_ulf_servers_containerd_proxy
+
+- name: "containerd-proxy | daemon-reload (bez restartu containerd)"
+  ansible.builtin.systemd:
+    daemon_reload: true
+  tags: configure_ulf_servers_containerd_proxy
+
+- name: "containerd-proxy | print manual restart command"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: gotowe — uruchom ręcznie: systemctl restart containerd"
+  tags: configure_ulf_servers_containerd_proxy
+
+# ────────────────────────────────────────────────────────────────────────────
+# test_ulf_servers_containerd_proxy
+# ────────────────────────────────────────────────────────────────────────────
+
+# ────────────────────────────────────────────────────────────────────────────
+# revert_ulf_servers_containerd_to_squid
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "containerd-squid | set HTTP_PROXY back to squid"
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/system/containerd.service
+    regexp: '^Environment="?HTTP_PROXY='
+    line: 'Environment="HTTP_PROXY=http://10.16.124.158:3128"'
+  tags: revert_ulf_servers_containerd_to_squid
+
+- name: "containerd-squid | set HTTPS_PROXY back to squid"
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/system/containerd.service
+    regexp: '^Environment="?HTTPS_PROXY='
+    line: 'Environment="HTTPS_PROXY=http://10.16.124.158:3128"'
+  tags: revert_ulf_servers_containerd_to_squid
+
+- name: "containerd-squid | daemon-reload"
+  ansible.builtin.systemd:
+    daemon_reload: true
+  tags: revert_ulf_servers_containerd_to_squid
+
+- name: "containerd-squid | print manual restart command"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: gotowe — uruchom ręcznie: systemctl restart containerd"
+  tags: revert_ulf_servers_containerd_to_squid
+
+- name: "containerd-squid | wait 30s before next host"
+  ansible.builtin.pause:
+    seconds: 30
+  tags: revert_ulf_servers_containerd_to_squid
+
+# ────────────────────────────────────────────────────────────────────────────
+# restart_ulf_servers_containerd
+# uruchamiaj z -f 1 zeby pause dzialal per-host
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "containerd-restart | restart containerd"
+  ansible.builtin.systemd:
+    name: containerd
+    state: restarted
+  tags: restart_ulf_servers_containerd
+
+- name: "containerd-restart | wait 30s before next host"
+  ansible.builtin.pause:
+    seconds: 30
+  tags: restart_ulf_servers_containerd
+
+# ────────────────────────────────────────────────────────────────────────────
+# test_ulf_servers_containerd_proxy
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "containerd-proxy-test | crictl pull test images"
+  ansible.builtin.shell: |
+    crictl pull {{ item }} 2>&1
+    rc=$?
+    crictl rmi {{ item }} 2>/dev/null || true
+    exit $rc
+  register: crictl_results
+  changed_when: false
+  failed_when: false
+  loop:
+    - docker.io/library/busybox:latest
+    - registry.k8s.io/kube-proxy:v1.35.4
+  tags: test_ulf_servers_containerd_proxy
+
+- name: "containerd-proxy-test | report results"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} [{{ item.item }}]: {{ 'OK' if item.rc == 0 else 'FAIL' }} — {{ item.stdout_lines[-1] | default('no output') }}"
+  loop: "{{ crictl_results.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  tags: test_ulf_servers_containerd_proxy
+
+# ────────────────────────────────────────────────────────────────────────────
+# test_ulf_servers_yum_proxy
+# ────────────────────────────────────────────────────────────────────────────
+
+- name: "yum-proxy-test | clear yum cache"
+  ansible.builtin.shell: yum clean all
+  changed_when: false
+  tags: test_ulf_servers_yum_proxy
+
+- name: "yum-proxy-test | install vim (fresh cache, via secproxy)"
+  ansible.builtin.yum:
+    name: vim
+    state: present
+  register: yum_vim_result
+  failed_when: false
+  tags: test_ulf_servers_yum_proxy
+
+- name: "yum-proxy-test | report result"
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: {{ 'OK' if yum_vim_result.rc | default(0) == 0 else 'FAIL' }} — {{ yum_vim_result.msg | default('installed or already present') }}"
+  tags: test_ulf_servers_yum_proxy

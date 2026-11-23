@@ -1,0 +1,99 @@
+---
+# tasks file for torlowski.ad_hoc
+
+- name: 'update_elastic_pass | verify that required variables are set'
+  assert:
+    that:
+      - elastic_pass_old is defined and elastic_pass_old | length > 0
+      - elastic_pass_new is defined and elastic_pass_new | length > 0
+      - elastic_pass_old not in ['', 'CHANGE_ME']
+      - elastic_pass_new not in ['', 'CHANGE_ME']
+      - elastic_pass_old != elastic_pass_new
+    fail_msg: >-
+      Brak wymaganych zmiennych update_elastic_pass, sekret nadal ma wartosc
+      CHANGE_ME albo stare i nowe haslo sa identyczne. Uzupelnij vars/main.yml
+      oraz vars/vault.yml (ansible-vault edit roles/torlowski.ad_hoc/vars/vault.yml).
+    quiet: true
+  no_log: true
+  become: true
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | find logstash pipeline configurations'
+  find:
+    paths: '{{ elastic_pass_logstash_conf_dir }}'
+    patterns: '{{ elastic_pass_logstash_conf_patterns }}'
+    file_type: file
+  register: elastic_pass_logstash_found
+  failed_when: false
+  become: true
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | check which elastic configurations exist'
+  stat:
+    path: '{{ item }}'
+  register: elastic_pass_stat
+  loop: "{{ elastic_pass_files + (elastic_pass_logstash_found.files | default([]) | map(attribute='path') | list) }}"
+  become: true
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | build list of existing elastic configurations'
+  set_fact:
+    elastic_pass_targets: "{{ elastic_pass_stat.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | replace old elastic password in existing configurations'
+  replace:
+    path: '{{ item }}'
+    regexp: '{{ elastic_pass_old | regex_escape }}'
+    replace: '{{ elastic_pass_new }}'
+    backup: true
+  loop: '{{ elastic_pass_targets }}'
+  register: elastic_pass_replaced
+  no_log: true
+  become: true
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | collect changed configurations and backups'
+  set_fact:
+    elastic_pass_changed: "{{ elastic_pass_replaced.results | default([]) | selectattr('changed') | map(attribute='item') | list }}"
+    elastic_pass_backups: "{{ elastic_pass_replaced.results | default([]) | selectattr('changed') | map(attribute='backup_file') | list }}"
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | show changed configurations'
+  debug:
+    msg:
+      - 'checked: {{ elastic_pass_targets | length }} file(s)'
+      - 'changed: {{ elastic_pass_changed }}'
+      - 'backups: {{ elastic_pass_backups }}'
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | restart kibana'
+  service:
+    name: '{{ elastic_pass_kibana_service }}'
+    state: restarted
+  when:
+    - elastic_pass_kibana_restart | bool
+    - elastic_pass_kibana_config in elastic_pass_changed
+  become: true
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | restart logstash'
+  service:
+    name: '{{ elk_logstash_service }}'
+    state: restarted
+  when:
+    - elk_logstash_restart | bool
+    - elastic_pass_changed | select('search', elastic_pass_logstash_conf_dir) | list | length > 0
+      or elastic_pass_logstash_config in elastic_pass_changed
+  become: true
+  tags: update_elastic_password
+
+- name: 'update_elastic_pass | restart filebeat'
+  service:
+    name: '{{ fg_filebeat_service }}'
+    state: restarted
+  when:
+    - fg_filebeat_restart | bool
+    - fg_filebeat_config_path in elastic_pass_changed
+  become: true
+  tags: update_elastic_password

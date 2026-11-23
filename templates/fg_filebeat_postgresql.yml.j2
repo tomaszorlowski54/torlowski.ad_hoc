@@ -1,0 +1,8 @@
+- module: postgresql
+  log:
+    enabled: true
+    var.paths: {{ fg_filebeat_postgresql_paths | to_json }}
+    input:
+      fields:
+        project: {{ fg_filebeat_project }}
+        env: {{ fg_filebeat_env }}

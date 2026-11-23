@@ -1,0 +1,42 @@
+---
+# tasks file for torlowski.ad_hoc
+
+- name: 'configure_elk | verify that required variables are set'
+  assert:
+    that:
+      - elk_url is defined and elk_url | length > 0
+      - elk_username is defined and elk_username | length > 0
+      - elk_password is defined and elk_password not in ['', 'CHANGE_ME']
+      - elk_logstash_conf_path is defined and elk_logstash_conf_path | length > 0
+      - elk_logstash_service is defined and elk_logstash_service | length > 0
+    fail_msg: >-
+      Brak wymaganych zmiennych configure_elk lub sekret nadal ma wartosc
+      CHANGE_ME. Uzupelnij vars/main.yml oraz vars/vault.yml
+      (ansible-vault edit roles/torlowski.ad_hoc/vars/vault.yml).
+    quiet: true
+  become: true
+  tags: configure_elk
+
+- name: 'configure_elk | deploy logstash pipeline configuration'
+  template:
+    src: 'multi_pipeline.conf.j2'
+    dest: '{{ elk_logstash_conf_path }}'
+    owner: '{{ elk_logstash_conf_owner }}'
+    group: '{{ elk_logstash_conf_group }}'
+    mode: '{{ elk_logstash_conf_mode }}'
+    backup: true
+    validate: >-
+      {{ (elk_logstash_bin ~ ' --path.settings ' ~ elk_logstash_settings_dir ~ ' -t -f %s')
+         if elk_logstash_validate | bool else omit }}
+  become: true
+  notify: 'restart logstash'
+  tags: configure_elk
+
+- name: 'configure_elk | show deployed configuration path'
+  debug:
+    msg:
+      - 'config: {{ elk_logstash_conf_path }} ({{ elk_logstash_conf_mode }} {{ elk_logstash_conf_owner }}:{{ elk_logstash_conf_group }})'
+      - 'output: {{ elk_url }} as {{ elk_username }}'
+      - 'service: {{ elk_logstash_service }} (restart: {{ elk_logstash_restart }})'
+  become: true
+  tags: configure_elk

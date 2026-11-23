@@ -1,0 +1,65 @@
+---
+# tasks file for torlowski.ad_hoc
+
+- name: 'configure_email | verify that required variables are set'
+  assert:
+    that:
+      - email_smtp_host is defined and email_smtp_host | length > 0
+      - email_smtp_port is defined
+      - email_smtp_encryption in ['ssl', 'tls', 'none']
+      - email_smtp_user is defined and email_smtp_user | length > 0
+      - email_smtp_pass is defined and email_smtp_pass not in ['', 'CHANGE_ME']
+      - email_mail_from is defined and email_mail_from | length > 0
+      - email_mail_to is defined and email_mail_to | length > 0
+      - email_captcha_api_key is defined and email_captcha_api_key not in ['', 'CHANGE_ME']
+    fail_msg: >-
+      Brak wymaganych zmiennych configure_email lub sekrety nadal maja wartosc
+      CHANGE_ME. Uzupelnij vars/main.yml oraz vars/vault.yml
+      (ansible-vault edit roles/torlowski.ad_hoc/vars/vault.yml).
+    quiet: true
+  become: true
+  tags: configure_email
+
+- name: 'configure_email | warn when encryption does not match the port'
+  debug:
+    msg: >-
+      UWAGA: port {{ email_smtp_port }} z email_smtp_encryption={{ email_smtp_encryption }}.
+      465 wymaga 'ssl' (implicit TLS), 587 wymaga 'tls' (STARTTLS).
+  when: >-
+    (email_smtp_port | int == 465 and email_smtp_encryption != 'ssl') or
+    (email_smtp_port | int == 587 and email_smtp_encryption != 'tls')
+  become: true
+  tags: configure_email
+
+- name: 'configure_email | create configuration directory'
+  file:
+    path: '{{ email_config_dir }}'
+    state: directory
+    owner: '{{ email_config_owner }}'
+    group: '{{ email_config_group }}'
+    mode: '{{ email_config_dir_mode }}'
+  become: true
+  tags: configure_email
+
+- name: 'configure_email | deploy mail configuration file'
+  template:
+    src: 'mail.php.j2'
+    dest: '{{ email_config_path }}'
+    owner: '{{ email_config_owner }}'
+    group: '{{ email_config_group }}'
+    mode: '{{ email_config_mode }}'
+    backup: true
+    validate: 'php -l %s'
+  become: true
+  notify: 'reload php-fpm'
+  tags: configure_email
+
+- name: 'configure_email | show deployed configuration path'
+  debug:
+    msg:
+      - 'config: {{ email_config_path }} ({{ email_config_mode }} {{ email_config_owner }}:{{ email_config_group }})'
+      - 'smtp:   {{ email_smtp_user }}@{{ email_smtp_host }}:{{ email_smtp_port }} ({{ email_smtp_encryption }})'
+      - 'from:   {{ email_mail_from }}'
+      - 'to:     {{ email_mail_to | join(", ") }}'
+  become: true
+  tags: configure_email

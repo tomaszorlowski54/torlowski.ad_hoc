@@ -13,4 +13,8 @@
 - import_tasks: rocky.yml
 - import_tasks: debian.yml
 - import_tasks: data_collector.yml
-  
+- import_tasks: configure_email.yml
+- import_tasks: journalctl.yml
+- import_tasks: configure_elk.yml
+- import_tasks: configure_fg_filebeat.yml
+- import_tasks: configure_fg_front_filebeat.yml

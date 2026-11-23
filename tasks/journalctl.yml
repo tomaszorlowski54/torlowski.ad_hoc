@@ -1,0 +1,73 @@
+---
+- name: ensure persistent journal directory exists
+  file:
+    path: /var/log/journal
+    state: directory
+    owner: root
+    group: systemd-journal
+    mode: '2755'
+  become: true
+  tags: persistant_journalctl
+
+- name: ensure journald.conf.d directory exists
+  file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  tags: persistant_journalctl
+
+- name: send persistent journal configuration
+  copy:
+    dest: /etc/systemd/journald.conf.d/99-persistent.conf
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+    content: |
+      [Journal]
+      Storage={{ journal_storage | default('persistent') }}
+      Compress={{ journal_compress | default('yes') }}
+      SystemMaxUse={{ journal_system_max_use | default('500M') }}
+      SystemKeepFree={{ journal_system_keep_free | default('1G') }}
+      SystemMaxFileSize={{ journal_system_max_file_size | default('50M') }}
+      MaxRetentionSec={{ journal_max_retention_sec | default('1month') }}
+  become: true
+  register: journal_config
+  tags: persistant_journalctl
+
+- name: restart systemd-journald
+  systemd:
+    name: systemd-journald
+    state: restarted
+  become: true
+  when: journal_config.changed
+  tags: persistant_journalctl
+
+- name: flush journal from runtime to disk
+  command: journalctl --flush
+  become: true
+  when: journal_config.changed
+  changed_when: false
+  tags: persistant_journalctl
+
+- name: vacuum journal down to configured size
+  command: journalctl --vacuum-size={{ journal_system_max_use | default('500M') }}
+  become: true
+  changed_when: false
+  tags: persistant_journalctl
+
+- name: get journal disk usage
+  command: journalctl --disk-usage
+  become: true
+  register: journal_disk_usage
+  changed_when: false
+  check_mode: false
+  tags: persistant_journalctl
+
+- name: show journal disk usage
+  debug:
+    msg: "{{ journal_disk_usage.stdout }}"
+  tags: persistant_journalctl

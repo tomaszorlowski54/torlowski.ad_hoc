@@ -1,0 +1,18 @@
+- module: nginx
+  access:
+    enabled: true
+    var.paths: {{ fg_filebeat_nginx_access_paths | to_json }}
+    input:
+      fields:
+        project: {{ fg_filebeat_project }}
+        env: {{ fg_filebeat_env }}
+  error:
+    enabled: true
+    var.paths: {{ fg_filebeat_nginx_error_paths | to_json }}
+    input:
+      fields:
+        project: {{ fg_filebeat_project }}
+        env: {{ fg_filebeat_env }}
+
+  ingress_controller:
+    enabled: false
