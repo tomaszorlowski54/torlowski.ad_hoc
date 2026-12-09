@@ -1,0 +1,15 @@
+host,component,reason,installed,running
+{% for host in ansible_play_hosts | sort %}
+{% if hostvars[host].audit_nginx_outdated | default([]) | length > 0 %}
+{{ host }},nginx,outdated package {{ hostvars[host].audit_nginx_outdated | join(' ') }},{{ hostvars[host].audit_nginx_installed | join(' ') }},{{ hostvars[host].audit_nginx_running | default('') }}
+{% endif %}
+{% if hostvars[host].audit_nginx_stale | default(false) %}
+{{ host }},nginx,binary replaced but not restarted,{{ hostvars[host].audit_nginx_installed | default([]) | join(' ') }},{{ hostvars[host].audit_nginx_running | default('') }}
+{% endif %}
+{% if hostvars[host].audit_php_outdated | default([]) | length > 0 %}
+{{ host }},php-fpm,outdated package {{ hostvars[host].audit_php_outdated | join(' ') }},{{ hostvars[host].audit_php_installed | join(' ') }},{{ hostvars[host].audit_php_running | default([]) | join(' ') }}
+{% endif %}
+{% if hostvars[host].audit_php_stale | default(false) %}
+{{ host }},php-fpm,binary replaced but not restarted,{{ hostvars[host].audit_php_installed | default([]) | join(' ') }},{{ hostvars[host].audit_php_running | default([]) | join(' ') }}
+{% endif %}
+{% endfor %}

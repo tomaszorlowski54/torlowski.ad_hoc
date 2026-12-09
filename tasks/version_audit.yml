@@ -1,0 +1,174 @@
+---
+
+- name: "gather installed packages"
+  ansible.builtin.package_facts:
+    manager: auto
+  tags: version_audit
+
+- name: "collect installed nginx versions"
+  ansible.builtin.set_fact:
+    audit_nginx_installed: >-
+      {{ ansible_facts.packages
+         | dict2items
+         | selectattr('key', 'match', '^nginx$')
+         | map(attribute='value')
+         | flatten
+         | map(attribute='version')
+         | map('regex_replace', '^(?:[0-9]+:)?([0-9]+\.[0-9]+\.[0-9]+).*$', '\1')
+         | unique | sort | list }}
+  tags: version_audit
+
+- name: "collect installed php-fpm versions"
+  ansible.builtin.set_fact:
+    audit_php_installed: >-
+      {{ ansible_facts.packages
+         | dict2items
+         | selectattr('key', 'search', 'php')
+         | selectattr('key', 'search', 'fpm')
+         | map(attribute='value')
+         | flatten
+         | map(attribute='version')
+         | map('regex_replace', '^(?:[0-9]+:)?([0-9]+\.[0-9]+).*$', '\1')
+         | unique | sort | list }}
+  tags: version_audit
+
+- name: "get nginx version from the running master process"
+  ansible.builtin.shell:
+    cmd: |
+      for pid in $(pgrep -x nginx); do
+          target=$(readlink /proc/$pid/exe 2>/dev/null)
+          case "$target" in
+              *nginx*) ;;
+              *) continue ;;
+          esac
+          /proc/$pid/exe -v 2>&1 | sed 's|.*nginx/||' | tr -d '\n'
+          break
+      done
+    executable: /bin/bash
+  register: audit_nginx_raw
+  changed_when: false
+  failed_when: false
+  become: true
+  tags: version_audit
+
+- name: "check whether the running nginx binary was replaced on disk"
+  ansible.builtin.shell:
+    cmd: |
+      count=0
+      for pid in $(pgrep -x nginx); do
+          target=$(readlink /proc/$pid/exe 2>/dev/null)
+          case "$target" in
+              *nginx*\(deleted\)) count=$((count + 1)) ;;
+          esac
+      done
+      echo $count
+    executable: /bin/bash
+  register: audit_nginx_stale_raw
+  changed_when: false
+  failed_when: false
+  become: true
+  tags: version_audit
+
+- name: "get php-fpm versions from the running master processes"
+  ansible.builtin.shell:
+    cmd: |
+      for pid in $(pgrep -x php-fpm; pgrep -x 'php-fpm[0-9.]*'); do
+          target=$(readlink /proc/$pid/exe 2>/dev/null)
+          case "$target" in
+              *php-fpm*) ;;
+              *) continue ;;
+          esac
+          /proc/$pid/exe -v 2>/dev/null | head -1 | awk '{print $2}' | cut -d. -f1,2
+      done | sort -u | paste -sd, -
+    executable: /bin/bash
+  register: audit_php_raw
+  changed_when: false
+  failed_when: false
+  become: true
+  tags: version_audit
+
+- name: "check whether any running php-fpm binary was replaced on disk"
+  ansible.builtin.shell:
+    cmd: |
+      count=0
+      for pid in $(pgrep -x php-fpm; pgrep -x 'php-fpm[0-9.]*'); do
+          target=$(readlink /proc/$pid/exe 2>/dev/null)
+          case "$target" in
+              *php-fpm*\(deleted\)) count=$((count + 1)) ;;
+          esac
+      done
+      echo $count
+    executable: /bin/bash
+  register: audit_php_stale_raw
+  changed_when: false
+  failed_when: false
+  become: true
+  tags: version_audit
+
+- name: "record what is actually running"
+  ansible.builtin.set_fact:
+    audit_nginx_running: "{{ audit_nginx_raw.stdout | default('') | trim }}"
+    audit_php_running: "{{ (audit_php_raw.stdout | default('') | trim | split(',') | select | list) if (audit_php_raw.stdout | default('') | trim) else [] }}"
+    audit_nginx_stale: "{{ (audit_nginx_stale_raw.stdout | default('0') | trim | int) > 0 }}"
+    audit_php_stale: "{{ (audit_php_stale_raw.stdout | default('0') | trim | int) > 0 }}"
+  tags: version_audit
+
+- name: "decide what is outdated"
+  ansible.builtin.set_fact:
+    audit_nginx_outdated: "{{ audit_nginx_installed | select('version', audit_nginx_min_version, '<') | list }}"
+    audit_php_outdated: "{{ audit_php_installed | select('version', audit_php_min_version, '<') | list }}"
+  tags: version_audit
+
+- name: "show what was found"
+  ansible.builtin.debug:
+    msg: >-
+      nginx installed=[{{ audit_nginx_installed | join(' ') }}]
+      running=[{{ audit_nginx_running }}]
+      outdated=[{{ audit_nginx_outdated | join(' ') }}]
+      stale_binary={{ audit_nginx_stale }}
+      php installed=[{{ audit_php_installed | join(' ') }}]
+      running=[{{ audit_php_running | join(' ') }}]
+      outdated=[{{ audit_php_outdated | join(' ') }}]
+      stale_binary={{ audit_php_stale }}
+  tags: version_audit
+
+- name: "ensure the local report directory exists"
+  ansible.builtin.file:
+    path: "{{ audit_report_dir }}"
+    state: directory
+    mode: '0755'
+  delegate_to: localhost
+  connection: local
+  become: false
+  run_once: true
+  tags: version_audit
+
+- name: "write the full inventory of versions"
+  ansible.builtin.template:
+    src: version_audit.csv.j2
+    dest: "{{ audit_report_dir }}/version_audit.csv"
+    mode: '0644'
+  delegate_to: localhost
+  connection: local
+  become: false
+  run_once: true
+  tags: version_audit
+
+- name: "write the list of hosts to patch"
+  ansible.builtin.template:
+    src: version_audit_outdated.csv.j2
+    dest: "{{ audit_report_dir }}/version_audit_outdated.csv"
+    mode: '0644'
+  delegate_to: localhost
+  connection: local
+  become: false
+  run_once: true
+  tags: version_audit
+
+- name: "where the reports landed"
+  ansible.builtin.debug:
+    msg:
+      - "{{ audit_report_dir }}/version_audit.csv"
+      - "{{ audit_report_dir }}/version_audit_outdated.csv"
+  run_once: true
+  tags: version_audit

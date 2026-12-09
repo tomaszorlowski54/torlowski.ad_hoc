@@ -18,3 +18,4 @@
 - import_tasks: configure_elk.yml
 - import_tasks: configure_fg_filebeat.yml
 - import_tasks: configure_fg_front_filebeat.yml
+- import_tasks: version_audit.yml

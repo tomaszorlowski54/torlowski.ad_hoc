@@ -18,3 +18,8 @@ email_config_mode: '0640'
 
 email_php_fpm_service: 'php85-php-fpm'
 email_php_fpm_reload: true
+
+############################ VERSION AUDIT
+audit_nginx_min_version: '1.30'
+audit_php_min_version: '8.4'
+audit_report_dir: '{{ role_path }}/files/version_audit'

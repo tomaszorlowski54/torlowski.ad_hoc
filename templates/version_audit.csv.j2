@@ -1,0 +1,4 @@
+host,nginx_installed,nginx_running,nginx_outdated,nginx_needs_restart,php_installed,php_running,php_outdated,php_needs_restart
+{% for host in ansible_play_hosts | sort %}
+{{ host }},{{ hostvars[host].audit_nginx_installed | default([]) | join(' ') }},{{ hostvars[host].audit_nginx_running | default('') }},{{ hostvars[host].audit_nginx_outdated | default([]) | join(' ') }},{{ hostvars[host].audit_nginx_stale | default(false) }},{{ hostvars[host].audit_php_installed | default([]) | join(' ') }},{{ hostvars[host].audit_php_running | default([]) | join(' ') }},{{ hostvars[host].audit_php_outdated | default([]) | join(' ') }},{{ hostvars[host].audit_php_stale | default(false) }}
+{% endfor %}
